@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Family Secret Santa</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Mountains+of+Christmas:wght@700&family=Nunito:wght@400;600;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="snow" aria-hidden="true"></div>
+
+  <main class="wrap">
+    <header>
+      <div class="lights" aria-hidden="true"></div>
+      <h1>Family Secret Santa</h1>
+    </header>
+
+    <!-- Step 1: sign in -->
+    <section id="step-name" class="card">
+      <h2>Who are you?</h2>
+      <p class="hint">Choose your name and enter your password.</p>
+      <form id="login-form" class="login-form" autocomplete="off">
+        <label for="name-select" class="sr-only">Your name</label>
+        <select id="name-select" class="field">
+          <option value="">Select your name…</option>
+        </select>
+        <label for="password" class="sr-only">Password</label>
+        <input id="password" class="field" type="password" placeholder="Your password" autocomplete="current-password" />
+        <button id="login-btn" class="btn btn-gold" type="submit" disabled>Reveal my pick</button>
+      </form>
+      <p id="name-error" class="error" role="alert"></p>
+    </section>
+
+    <!-- Step 2: result -->
+    <section id="step-result" class="card hidden">
+      <h2>Your Secret Santa pick</h2>
+      <div class="gift-box" id="gift-box">
+        <div class="gift-lid"></div>
+        <div class="gift-body"><div class="ribbon"></div></div>
+        <button id="reveal-btn" class="btn btn-gold">Tap to open</button>
+      </div>
+      <div id="reveal" class="hidden">
+        <p class="small">You're buying a gift for</p>
+        <p id="result-name" class="big-name"></p>
+        <div id="extra-box" class="extra hidden">
+          <p id="extra-name" class="big-name second"></p>
+        </div>
+        <p class="small muted">Shhh! Don't tell anyone. You can sign in again anytime to look it up.</p>
+        <button id="done-btn" class="btn btn-ghost">Done</button>
+      </div>
+    </section>
+
+    <footer>
+      <div class="progress"><div id="progress-bar"></div></div>
+      <p id="progress-text">Loading…</p>
+    </footer>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
