@@ -1,4 +1,4 @@
-# Family Secret Santa 🎄
+# Family Secret Santa
 
 ## Before you host
 1. Open `server.js` and edit the top section:
