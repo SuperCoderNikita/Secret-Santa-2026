@@ -9,12 +9,12 @@ const https = require('https');
 
 // ====== FAMILY SETTINGS ======
 const FAMILY = {
-  Dad: '3344',
-  Mom: '5678',
-  Nikita: '1290',
-  Oliver: '6768',
-  Liza: '2631',
-  Grandma: '1114',
+  Dad: '1111',
+  Mom: '1111',
+  Nikita: '1111',
+  Oliver: '1111',
+  Liza: '1111',
+  Grandma: '1111',
 };
 
 const EXTRA = 'Archie';
