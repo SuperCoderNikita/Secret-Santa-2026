@@ -1,20 +1,14 @@
-// Family Secret Santa server — no dependencies, just Node 16+.
-// Run:  node server.js     (then open http://localhost:3000)
-//
-// How it works:
-//  - When the server first starts it randomly assigns everyone a person (nobody gets themselves),
-//    and randomly chooses who also gets the EXTRA person.
-//  - Each person's assignment is ENCRYPTED with a key made from THEIR password, then the
-//    plain-text version is thrown away. data.json only holds scrambled data.
-//  - The server can only unscramble someone's pick when they log in with their password.
+
+// Family Secret Santa server — GitHub-backed storage.
+// Run: node server.js
 
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const https = require('https');
 
-// ====== EDIT THESE ======
-// The 6 main family members (they give AND receive) and the password each one signs in with.
+// ====== FAMILY SETTINGS ======
 const FAMILY = {
   Dad: '3344',
   Mom: '5678',
@@ -23,30 +17,51 @@ const FAMILY = {
   Liza: '2631',
   Grandma: '1114',
 };
-const EXTRA = 'Archie'; // receives a gift only, does not give one
-// ========================
+
+const EXTRA = 'Archie';
+// =============================
 
 const NAMES = Object.keys(FAMILY);
 const PORT = process.env.PORT || 3000;
-const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data.json');
-const ADMIN_KEY = process.env.ADMIN_KEY || ''; // set this to enable POST /api/reset
+const ADMIN_KEY = process.env.ADMIN_KEY || '';
 
-if (NAMES.length < 2) throw new Error('Need at least 2 family members.');
+// GitHub settings — configured in Render Environment.
+const GITHUB_TOKEN = process.env.GITHUB_TOKEN;
+const GITHUB_OWNER = process.env.GITHUB_OWNER;
+const GITHUB_REPO = process.env.GITHUB_REPO;
+const GITHUB_BRANCH = process.env.GITHUB_BRANCH || 'main';
+
+if (NAMES.length < 2) {
+  throw new Error('Need at least 2 family members.');
+}
+
 for (const n of NAMES) {
   if (typeof FAMILY[n] !== 'string' || FAMILY[n].length < 4) {
     throw new Error(`Password for ${n} must be at least 4 characters.`);
   }
 }
 
+if (!GITHUB_TOKEN || !GITHUB_OWNER || !GITHUB_REPO) {
+  throw new Error(
+    'Missing GitHub settings. Check GITHUB_TOKEN, GITHUB_OWNER and GITHUB_REPO in Render.'
+  );
+}
+
 // ---------- encryption ----------
-// Each pick is locked with AES-256-GCM using a key derived (scrypt) from that person's password.
+
 function encrypt(name, password, payload) {
   const salt = crypto.randomBytes(16);
   const iv = crypto.randomBytes(12);
   const key = crypto.scryptSync(password, salt, 32);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-  cipher.setAAD(Buffer.from(name)); // ties the box to this person's name
-  const data = Buffer.concat([cipher.update(JSON.stringify(payload), 'utf8'), cipher.final()]);
+
+  cipher.setAAD(Buffer.from(name));
+
+  const data = Buffer.concat([
+    cipher.update(JSON.stringify(payload), 'utf8'),
+    cipher.final(),
+  ]);
+
   return {
     salt: salt.toString('base64'),
     iv: iv.toString('base64'),
@@ -57,26 +72,43 @@ function encrypt(name, password, payload) {
 
 function decrypt(name, password, box) {
   try {
-    const key = crypto.scryptSync(password, Buffer.from(box.salt, 'base64'), 32);
-    const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(box.iv, 'base64'));
+    const key = crypto.scryptSync(
+      password,
+      Buffer.from(box.salt, 'base64'),
+      32
+    );
+
+    const decipher = crypto.createDecipheriv(
+      'aes-256-gcm',
+      key,
+      Buffer.from(box.iv, 'base64')
+    );
+
     decipher.setAAD(Buffer.from(name));
     decipher.setAuthTag(Buffer.from(box.tag, 'base64'));
-    const out = Buffer.concat([decipher.update(Buffer.from(box.data, 'base64')), decipher.final()]);
+
+    const out = Buffer.concat([
+      decipher.update(Buffer.from(box.data, 'base64')),
+      decipher.final(),
+    ]);
+
     return JSON.parse(out.toString('utf8'));
   } catch (e) {
-    return null; // wrong password (or data was tampered with)
+    return null;
   }
 }
 
-// ---------- state ----------
-// Random shuffle where nobody ends up with themselves.
+// ---------- state generation ----------
+
 function derangement(names) {
   for (;;) {
     const t = [...names];
+
     for (let i = t.length - 1; i > 0; i--) {
       const j = crypto.randomInt(i + 1);
       [t[i], t[j]] = [t[j], t[i]];
     }
+
     if (t.every((r, i) => r !== names[i])) return t;
   }
 }
@@ -85,59 +117,213 @@ function generateState() {
   const targets = derangement(NAMES);
   const bonusGiver = NAMES[crypto.randomInt(NAMES.length)];
   const boxes = {};
+
   NAMES.forEach((giver, i) => {
     boxes[giver] = encrypt(giver, FAMILY[giver], {
       receiver: targets[i],
       extra: giver === bonusGiver ? EXTRA : null,
     });
   });
-  // Nothing readable is kept: only encrypted boxes + who has opened theirs.
+
   return { version: 2, boxes, opened: {} };
 }
 
-function saveState(s) {
-  const tmp = DATA_FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(s, null, 2));
-  fs.renameSync(tmp, DATA_FILE);
+// ---------- GitHub storage ----------
+
+const GITHUB_FILE_URL =
+  `https://api.github.com/repos/${encodeURIComponent(GITHUB_OWNER)}` +
+  `/${encodeURIComponent(GITHUB_REPO)}/contents/data.json`;
+
+function githubRequest(method, url, body) {
+  return new Promise((resolve, reject) => {
+    const options = {
+      method,
+      headers: {
+        'Authorization': `Bearer ${GITHUB_TOKEN}`,
+        'Accept': 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        'User-Agent': 'Secret-Santa-App',
+      },
+    };
+
+    if (body) {
+      options.headers['Content-Type'] = 'application/json';
+    }
+
+    const req = https.request(url, options, (res) => {
+      let data = '';
+
+      res.on('data', (chunk) => {
+        data += chunk;
+      });
+
+      res.on('end', () => {
+        let result;
+
+        try {
+          result = data ? JSON.parse(data) : {};
+        } catch (e) {
+          return reject(new Error('GitHub returned an invalid response.'));
+        }
+
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          const message = result.message || `HTTP ${res.statusCode}`;
+          return reject(new Error(`GitHub API error: ${message}`));
+        }
+
+        resolve(result);
+      });
+    });
+
+    req.on('error', reject);
+
+    req.setTimeout(15000, () => {
+      req.destroy(new Error('GitHub request timed out.'));
+    });
+
+    if (body) req.write(JSON.stringify(body));
+    req.end();
+  });
 }
 
-function loadState() {
-  try {
-    const s = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
-    const sameNames =
-      s && s.version === 2 && s.boxes &&
-      Object.keys(s.boxes).sort().join('|') === [...NAMES].sort().join('|');
-    if (sameNames) return s;
-    console.log('data.json is from an older version or a different family list — creating a fresh one.');
-  } catch (e) { /* no file yet */ }
-  const s = generateState();
-  saveState(s);
+function validateState(s) {
+  const sameNames =
+    s &&
+    s.version === 2 &&
+    s.boxes &&
+    Object.keys(s.boxes).sort().join('|') ===
+      [...NAMES].sort().join('|');
+
+  if (!sameNames) {
+    throw new Error(
+      'GitHub data.json is invalid or has a different family list. No data was changed.'
+    );
+  }
+
+  if (
+    !s.opened ||
+    typeof s.opened !== 'object' ||
+    Array.isArray(s.opened)
+  ) {
+    throw new Error('GitHub data.json has an invalid opened section.');
+  }
+
+  for (const name of NAMES) {
+    const box = s.boxes[name];
+
+    if (!box || !box.salt || !box.iv || !box.tag || !box.data) {
+      throw new Error(`The encrypted data for ${name} is incomplete.`);
+    }
+  }
+
   return s;
 }
 
-let state = loadState();
+async function loadStateFromGitHub() {
+  const url = `${GITHUB_FILE_URL}?ref=${encodeURIComponent(GITHUB_BRANCH)}`;
+  const file = await githubRequest('GET', url);
+
+  if (!file.content || !file.sha) {
+    throw new Error('GitHub data.json is missing content or a file SHA.');
+  }
+
+  const json = Buffer.from(
+    file.content.replace(/\s/g, ''),
+    'base64'
+  ).toString('utf8');
+
+  const savedState = validateState(JSON.parse(json));
+
+  console.log('Loaded Secret Santa data from GitHub.');
+  return savedState;
+}
+
+async function saveStateToGitHub(newState) {
+  // Get the latest SHA so GitHub knows which version is being updated.
+  const file = await githubRequest(
+    'GET',
+    `${GITHUB_FILE_URL}?ref=${encodeURIComponent(GITHUB_BRANCH)}`
+  );
+
+  if (!file.sha) {
+    throw new Error('Could not get the GitHub file SHA.');
+  }
+
+  const content = Buffer.from(
+    JSON.stringify(newState, null, 2)
+  ).toString('base64');
+
+  await githubRequest('PUT', GITHUB_FILE_URL, {
+    message: 'Update Secret Santa data',
+    content,
+    sha: file.sha,
+    branch: GITHUB_BRANCH,
+  });
+
+  console.log('Saved Secret Santa data to GitHub.');
+}
+
+// ---------- safe, serialized updates ----------
+
+// Prevents two people opening their picks at the same time from
+// accidentally overwriting each other's progress.
+let writeQueue = Promise.resolve();
+
+function updateState(change) {
+  const task = writeQueue.then(async () => {
+    const nextState = change(state);
+
+    // Only update the in-memory state after GitHub confirms the save.
+    await saveStateToGitHub(nextState);
+    state = nextState;
+  });
+
+  // Keep the queue usable even if one save fails.
+  writeQueue = task.catch((err) => {
+    console.error('Could not save Secret Santa data:', err.message);
+  });
+
+  return task;
+}
 
 // ---------- login attempt limiting ----------
-const fails = new Map(); // "ip|name" -> { count, until }
+
+const fails = new Map();
 const MAX_FAILS = 8;
 const LOCK_MS = 10 * 60 * 1000;
+
 const clientIp = (req) =>
-  (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || 'unknown';
-const isLocked = (k) => { const f = fails.get(k); return !!f && f.count >= MAX_FAILS && Date.now() < f.until; };
+  (req.headers['x-forwarded-for'] || '').split(',')[0].trim() ||
+  req.socket.remoteAddress ||
+  'unknown';
+
+const isLocked = (k) => {
+  const f = fails.get(k);
+  return !!f && f.count >= MAX_FAILS && Date.now() < f.until;
+};
+
 function recordFail(k) {
   const now = Date.now();
   let f = fails.get(k);
-  if (!f || now > f.until) f = { count: 0, until: 0 };
+
+  if (!f || now > f.until) {
+    f = { count: 0, until: 0 };
+  }
+
   f.count++;
   f.until = now + LOCK_MS;
   fails.set(k, f);
 }
 
 // ---------- helpers ----------
-const canon = (name) =>
-  NAMES.find((n) => n.toLowerCase() === String(name || '').trim().toLowerCase());
 
-const sha = (s) => crypto.createHash('sha256').update(String(s)).digest();
+const canon = (name) =>
+  NAMES.find(
+    (n) => n.toLowerCase() === String(name || '').trim().toLowerCase()
+  );
+
+const sha = (s) =>
+  crypto.createHash('sha256').update(String(s)).digest();
 
 const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'],
@@ -147,34 +333,57 @@ const STATIC = {
 };
 
 function send(res, code, body, type = 'application/json') {
-  res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store' });
-  res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+  res.writeHead(code, {
+    'Content-Type': type,
+    'Cache-Control': 'no-store',
+  });
+
+  res.end(
+    typeof body === 'string' || Buffer.isBuffer(body)
+      ? body
+      : JSON.stringify(body)
+  );
 }
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let data = '';
+
     req.on('data', (c) => {
       data += c;
-      if (data.length > 10000) { reject(new Error('too large')); req.destroy(); }
+
+      if (data.length > 10000) {
+        reject(new Error('too large'));
+        req.destroy();
+      }
     });
+
     req.on('end', () => {
-      try { resolve(data ? JSON.parse(data) : {}); } catch (e) { reject(e); }
+      try {
+        resolve(data ? JSON.parse(data) : {});
+      } catch (e) {
+        reject(e);
+      }
     });
   });
 }
 
-// ---------- http ----------
+// ---------- HTTP server ----------
+
 const server = http.createServer(async (req, res) => {
   const url = req.url.split('?')[0];
 
   if (req.method === 'GET' && STATIC[url]) {
     const [file, type] = STATIC[url];
+
     return fs.readFile(path.join(__dirname, file), (err, buf) =>
-      err ? send(res, 404, 'Not found', 'text/plain') : send(res, 200, buf, type));
+      err
+        ? send(res, 404, 'Not found', 'text/plain')
+        : send(res, 200, buf, type)
+    );
   }
 
-  // public status: names and who has opened their pick (never who got whom)
+  // Public status: names and who has opened their pick.
   if (req.method === 'GET' && url === '/api/state') {
     return send(res, 200, {
       family: NAMES,
@@ -182,40 +391,108 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
-  if (req.method === 'POST' && (url === '/api/login' || url === '/api/reset')) {
+  if (
+    req.method === 'POST' &&
+    (url === '/api/login' || url === '/api/reset')
+  ) {
     let body;
-    try { body = await readBody(req); } catch (e) { return send(res, 400, { error: 'Bad request.' }); }
 
-    if (url === '/api/reset') {
-      const ok = ADMIN_KEY && crypto.timingSafeEqual(sha(body.key), sha(ADMIN_KEY));
-      if (!ok) return send(res, 403, { error: 'Not allowed.' });
-      state = generateState();
-      saveState(state);
-      return send(res, 200, { ok: true });
+    try {
+      body = await readBody(req);
+    } catch (e) {
+      return send(res, 400, { error: 'Bad request.' });
     }
 
-    // /api/login — checks the password by trying to unlock that person's box
+    // Admin reset.
+    if (url === '/api/reset') {
+      const ok =
+        ADMIN_KEY &&
+        crypto.timingSafeEqual(sha(body.key), sha(ADMIN_KEY));
+
+      if (!ok) {
+        return send(res, 403, { error: 'Not allowed.' });
+      }
+
+      try {
+        await updateState(() => generateState());
+        return send(res, 200, { ok: true });
+      } catch (e) {
+        return send(res, 503, {
+          error: 'Could not save the reset to GitHub. No changes were made.',
+        });
+      }
+    }
+
+    // Login: unlock the person's encrypted pick.
     const name = canon(body.name);
-    if (!name) return send(res, 404, { error: "Hmm, that name isn't on the family list." });
+
+    if (!name) {
+      return send(res, 404, {
+        error: "Hmm, that name isn't on the family list.",
+      });
+    }
 
     const key = clientIp(req) + '|' + name;
-    if (isLocked(key)) return send(res, 429, { error: 'Too many wrong passwords. Try again in 10 minutes.' });
 
-    const result = decrypt(name, String(body.password || ''), state.boxes[name]);
+    if (isLocked(key)) {
+      return send(res, 429, {
+        error: 'Too many wrong passwords. Try again in 10 minutes.',
+      });
+    }
+
+    const result = decrypt(
+      name,
+      String(body.password || ''),
+      state.boxes[name]
+    );
+
     if (!result) {
       recordFail(key);
       return send(res, 401, { error: 'Wrong password.' });
     }
+
     fails.delete(key);
 
+    // Save the opened status before revealing the pick to the browser.
     if (!state.opened[name]) {
-      state.opened[name] = true;
-      saveState(state);
+      try {
+        await updateState((current) => {
+          const next = JSON.parse(JSON.stringify(current));
+          next.opened[name] = true;
+          return next;
+        });
+      } catch (e) {
+        return send(res, 503, {
+          error: 'Your pick could not be saved. Please try again.',
+        });
+      }
     }
-    return send(res, 200, { receiver: result.receiver, extra: result.extra });
+
+    return send(res, 200, {
+      receiver: result.receiver,
+      extra: result.extra,
+    });
   }
 
   send(res, 404, 'Not found', 'text/plain');
 });
 
-server.listen(PORT, () => console.log(`🎄 Secret Santa running on port ${PORT}`));
+// ---------- startup ----------
+
+// Do not start accepting requests until GitHub data has loaded successfully.
+// Never generate replacement assignments just because GitHub is unavailable.
+async function start() {
+  try {
+    state = await loadStateFromGitHub();
+
+    server.listen(PORT, () => {
+      console.log(`Secret Santa running on port ${PORT}`);
+    });
+  } catch (e) {
+    console.error('Could not load Secret Santa data from GitHub:');
+    console.error(e.message);
+    process.exit(1);
+  }
+}
+
+start();
