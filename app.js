@@ -68,7 +68,7 @@
       $('progress-bar').style.width = (done / family.length) * 100 + '%';
       $('progress-text').textContent =
         done === family.length
-          ? '🎉 Everyone has their Secret Santa! Happy gifting!'
+          ? 'Everyone has their Secret Santa! Happy gifting!'
           : `${done} of ${family.length} have found out their Secret Santa`;
       if (!$('step-name').classList.contains('hidden')) renderNames(s.opened);
     } catch (e) {
