@@ -238,26 +238,35 @@ async function loadStateFromGitHub() {
 }
 
 async function saveStateToGitHub(newState) {
-  // Get the latest SHA so GitHub knows which version is being updated.
-  const file = await githubRequest(
-    'GET',
-    `${GITHUB_FILE_URL}?ref=${encodeURIComponent(GITHUB_BRANCH)}`
-  );
+  let file = null;
 
-  if (!file.sha) {
-    throw new Error('Could not get the GitHub file SHA.');
+  try {
+    file = await githubRequest(
+      'GET',
+      `${GITHUB_FILE_URL}?ref=${encodeURIComponent(GITHUB_BRANCH)}`
+    );
+  } catch (e) {
+    if (!e.message.includes('Not Found')) {
+      throw e;
+    }
   }
 
   const content = Buffer.from(
     JSON.stringify(newState, null, 2)
   ).toString('base64');
 
-  await githubRequest('PUT', GITHUB_FILE_URL, {
+  const body = {
     message: 'Update Secret Santa data',
     content,
-    sha: file.sha,
     branch: GITHUB_BRANCH,
-  });
+  };
+
+  // Only include SHA when updating an existing file.
+  if (file && file.sha) {
+    body.sha = file.sha;
+  }
+
+  await githubRequest('PUT', GITHUB_FILE_URL, body);
 
   console.log('Saved Secret Santa data to GitHub.');
 }
