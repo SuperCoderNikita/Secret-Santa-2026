@@ -1,4 +1,3 @@
-
 // Family Secret Santa server — GitHub-backed storage.
 // Run: node server.js
 
