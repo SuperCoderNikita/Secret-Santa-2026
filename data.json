@@ -38,5 +38,12 @@
       "data": "JntvT/9PgQ7onZ1zqJmRjuCoUaid2sMfEKaCn8+MlCXHAg=="
     }
   },
-  "opened": {}
+  "opened": {
+    "Dad": true,
+    "Mom": true,
+    "Nikita": true,
+    "Oliver": true,
+    "Liza": true,
+    "Grandma": true
+  }
 }
