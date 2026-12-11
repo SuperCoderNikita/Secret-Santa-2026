@@ -1,0 +1,42 @@
+{
+  "version": 2,
+  "boxes": {
+    "Dad": {
+      "salt": "4WFuuzBOv82CHhQnS+KseQ==",
+      "iv": "TBdg3aBV/BPlJi7R",
+      "tag": "sHDXPL+zem6RJ+7mR6KHRA==",
+      "data": "gFM5jjv+tQcA96j3h3ZeZ+8zyxl1RtBBtX2S7+TRa8Caaqc="
+    },
+    "Mom": {
+      "salt": "SE9Et6W/bEFErRRmmyUSCw==",
+      "iv": "23sUtV/6CyxMp+JE",
+      "tag": "3H27ZCd/2CyX5HuQ68cCXw==",
+      "data": "RZJT2h3kkKvCVORuYnfR2lq8btpAbmGmni1rljz8emk="
+    },
+    "Nikita": {
+      "salt": "n0g3y1H4osfPw1VFYogkOg==",
+      "iv": "c/TmZT3MonT3/icq",
+      "tag": "2biQQyjg8qSszBXL/qE5kQ==",
+      "data": "BTNOTrOkD1c9RL8CzQUf846CwGjpMPyNGZeC/utuzA=="
+    },
+    "Oliver": {
+      "salt": "trxdXA5y5HYyfgaCOnlr8A==",
+      "iv": "7FMMWkYpmGpQevtu",
+      "tag": "XM1PiJ5YziPuR5QiVanO4w==",
+      "data": "jj1aW0vUCIpD3/t+mG7yQpqWRhKU5KtQUiMVgCQKcHDLGA=="
+    },
+    "Liza": {
+      "salt": "3GgUNY+835IVBKA7nrvagg==",
+      "iv": "Qe+/9uJOI/V3nLi+",
+      "tag": "8D2mYI7CQb+Ijdl7F6U8qw==",
+      "data": "Yrm880hd2eGDdXiDnBbgDC5I+h2mEZttesRJ25wVMKCibFfZWaY="
+    },
+    "Grandma": {
+      "salt": "DDg3IgDumNbrXbXJm1HsFQ==",
+      "iv": "rrMtfAR6+kBCfaFd",
+      "tag": "r6aNJQYhZgH78Zh3ClFovg==",
+      "data": "lk/5jYfCOWWXV47UZQHt+A0PWlz0SPK2QP7+5sZWJA=="
+    }
+  },
+  "opened": {}
+}
