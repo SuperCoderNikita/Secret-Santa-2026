@@ -328,8 +328,11 @@ select.field {
 
 .chess-board {
   display: grid;
-  grid-template-columns: repeat(8, 1fr);
-  grid-template-rows: repeat(8, 1fr);
+  /* minmax(0, 1fr), not plain 1fr: a plain 1fr track is really minmax(auto, 1fr),
+     so a row/column holding a tall piece glyph can grow past its fair 1/8th share
+     and squeeze the others. minmax(0, 1fr) forces all 8 rows/columns equal. */
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-rows: repeat(8, minmax(0, 1fr));
   width: 100%;
   aspect-ratio: 1 / 1;
   border: 3px solid var(--gold);
@@ -343,6 +346,12 @@ select.field {
   position: relative;
   display: flex; align-items: center; justify-content: center;
   font-size: clamp(1.4rem, 7.5vw, 2rem);
+  /* grid items also default to min-width/height: auto, which fights the
+     minmax(0, 1fr) track above unless overridden — this is the matching
+     item-level half of the same fix. */
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 .chess-sq.light { background: #e9f3ea; }
 .chess-sq.dark { background: #1f5c42; }
@@ -359,6 +368,7 @@ select.field {
   cursor: grab;
   filter: drop-shadow(0 2px 1px rgba(0,0,0,.4));
   touch-action: none;
+  line-height: 1;
 }
 .chess-piece.white { color: #fff8ec; -webkit-text-stroke: 1px #8e1b1b; }
 .chess-piece.black { color: #146c43; -webkit-text-stroke: 1px #072a20; }
