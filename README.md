@@ -1,6 +1,6 @@
 # Family Secret Santa
 
-## To reset picks run the following command in PowerShell in the root directory:
+## To regenerate picks run the following command in PowerShell in the root directory OR delete data.json and re-deploy:
 
 $adminKey = Read-Host "Enter your admin key"
 
