@@ -489,15 +489,37 @@ const server = http.createServer(async (req, res) => {
 
 // Do not start accepting requests until GitHub data has loaded successfully.
 // Never generate replacement assignments just because GitHub is unavailable.
+
 async function start() {
   try {
-    state = await loadStateFromGitHub();
+    try {
+      // First, try loading the existing assignments.
+      state = await loadStateFromGitHub();
+
+    } catch (e) {
+      // If data.json doesn't exist, create a new draw.
+      if (!e.message.includes('Not Found')) {
+        throw e;
+      }
+
+      console.log('data.json not found. Generating new assignments...');
+
+      const newState = generateState();
+
+      // Create data.json on GitHub.
+      await saveStateToGitHub(newState);
+
+      state = newState;
+
+      console.log('Created new Secret Santa data on GitHub.');
+    }
 
     server.listen(PORT, () => {
       console.log(`Secret Santa running on port ${PORT}`);
     });
+
   } catch (e) {
-    console.error('Could not load Secret Santa data from GitHub:');
+    console.error('Could not load or create Secret Santa data:');
     console.error(e.message);
     process.exit(1);
   }
