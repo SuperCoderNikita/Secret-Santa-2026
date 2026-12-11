@@ -4,12 +4,12 @@
 
 $adminKey = Read-Host "Enter your admin key"
 
-### $body = @{
-###     key = $adminKey
-### } | ConvertTo-Json
-### 
-### Invoke-RestMethod `
-###     -Uri "https://secret-santa-2026-3n8k.onrender.com/api/reset" `
-###     -Method Post `
-###     -ContentType "application/json" `
-###     -Body $body
+$body = @{
+    key = $adminKey
+} | ConvertTo-Json
+
+Invoke-RestMethod `
+    -Uri "https://secret-santa-2026-3n8k.onrender.com/api/reset" `
+    -Method Post `
+    -ContentType "application/json" `
+    -Body $body
