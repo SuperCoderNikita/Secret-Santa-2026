@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const https = require('https');
+const { Chess } = require('chess.js');
 
 // ====== FAMILY SETTINGS ======
 const FAMILY = {
@@ -338,7 +339,83 @@ const STATIC = {
   '/index.html': ['index.html', 'text/html; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
   '/app.js': ['app.js', 'application/javascript; charset=utf-8'],
+  '/minigame.js': ['minigame.js', 'application/javascript; charset=utf-8'],
 };
+
+// ---------- chess minigame (all in-memory, nothing is saved to GitHub) ----------
+// Sessions prove "I am this family member" for the minigame WITHOUT ever touching
+// the Secret Santa pick or the `opened` flag — logging in to play chess never
+// reveals or marks anyone's gift pick.
+
+const MG_SESSION_TTL = 6 * 60 * 60 * 1000; // 6 hours
+const MG_GAME_IDLE_TTL = 3 * 60 * 60 * 1000; // 3 hours of no moves = abandoned
+
+const mgSessions = new Map(); // token -> { name, expires }
+const mgChallenges = new Map(); // name -> name they've challenged
+const mgGames = new Map(); // gameId -> { chess, white, black, status, winner, lastMoveAt, lastMove }
+const mgPlayerGame = new Map(); // name -> gameId
+
+function mgCleanup() {
+  const now = Date.now();
+  for (const [token, s] of mgSessions) if (now > s.expires) mgSessions.delete(token);
+  for (const [id, g] of mgGames) {
+    if (now - g.lastMoveAt > MG_GAME_IDLE_TTL) {
+      mgGames.delete(id);
+      if (mgPlayerGame.get(g.white) === id) mgPlayerGame.delete(g.white);
+      if (mgPlayerGame.get(g.black) === id) mgPlayerGame.delete(g.black);
+    }
+  }
+}
+setInterval(mgCleanup, 10 * 60 * 1000).unref();
+
+function mgAuth(token) {
+  const s = mgSessions.get(token);
+  if (!s || Date.now() > s.expires) return null;
+  s.expires = Date.now() + MG_SESSION_TTL; // sliding expiry while active
+  return s.name;
+}
+
+function mgMakeGame(a, b) {
+  const white = crypto.randomInt(2) === 0 ? a : b;
+  const black = white === a ? b : a;
+  const id = crypto.randomBytes(12).toString('hex');
+  const game = { chess: new Chess(), white, black, status: 'ongoing', winner: null, lastMoveAt: Date.now(), lastMove: null };
+  mgGames.set(id, game);
+  mgPlayerGame.set(a, id);
+  mgPlayerGame.set(b, id);
+  mgChallenges.delete(a);
+  mgChallenges.delete(b);
+  return id;
+}
+
+function mgGameView(game, gameId, name) {
+  const color = game.white === name ? 'w' : 'b';
+  const opponent = game.white === name ? game.black : game.white;
+
+  // Legal moves for the side to move, grouped by origin square — lets the
+  // client show "you can go here" dots with zero extra round-trips, while
+  // the server (chess.js) stays the sole authority on what's actually legal.
+  let legalMoves = null;
+  if (game.status === 'ongoing' && game.chess.turn() === color) {
+    legalMoves = {};
+    for (const m of game.chess.moves({ verbose: true })) {
+      (legalMoves[m.from] = legalMoves[m.from] || []).push(m.to);
+    }
+  }
+
+  return {
+    gameId,
+    color,
+    opponent,
+    turn: game.chess.turn(),
+    board: game.chess.board(),
+    inCheck: game.chess.inCheck(),
+    status: game.status, // 'ongoing' | 'checkmate' | 'draw' | 'stalemate' | 'resigned'
+    winner: game.winner,
+    lastMove: game.lastMove,
+    legalMoves,
+  };
+}
 
 function send(res, code, body, type = 'application/json') {
   res.writeHead(code, {
@@ -480,6 +557,146 @@ const server = http.createServer(async (req, res) => {
       receiver: result.receiver,
       extra: result.extra,
     });
+  }
+
+  // ---------- chess minigame routes ----------
+  const MG_ROUTES = [
+    '/api/minigame/login', '/api/minigame/status', '/api/minigame/challenge',
+    '/api/minigame/game', '/api/minigame/move', '/api/minigame/resign', '/api/minigame/leave',
+  ];
+
+  if (req.method === 'POST' && MG_ROUTES.includes(url)) {
+    let body;
+    try { body = await readBody(req); } catch (e) { return send(res, 400, { error: 'Bad request.' }); }
+
+    // --- sign in: proves identity via the SAME password, but never decrypts/reveals
+    //     the Secret Santa pick and never marks it opened or saves to GitHub.
+    if (url === '/api/minigame/login') {
+      const name = canon(body.name);
+      if (!name) return send(res, 404, { error: "Hmm, that name isn't on the family list." });
+
+      const key = clientIp(req) + '|' + name;
+      if (isLocked(key)) {
+        return send(res, 429, { error: 'Too many wrong passwords. Try again in 10 minutes.' });
+      }
+
+      const result = decrypt(name, String(body.password || ''), state.boxes[name]);
+      if (!result) {
+        recordFail(key);
+        return send(res, 401, { error: 'Wrong password.' });
+      }
+      fails.delete(key);
+
+      const token = crypto.randomBytes(24).toString('hex');
+      mgSessions.set(token, { name, expires: Date.now() + MG_SESSION_TTL });
+      return send(res, 200, { token, name });
+    }
+
+    const name = mgAuth(body.token);
+    if (!name) return send(res, 401, { error: 'Please sign in again.' });
+
+    if (url === '/api/minigame/status') {
+      const gameId = mgPlayerGame.get(name);
+      if (gameId && mgGames.has(gameId)) {
+        return send(res, 200, { state: 'in_game', ...mgGameView(mgGames.get(gameId), gameId, name) });
+      }
+      const myChallenge = mgChallenges.get(name) || null;
+      const people = NAMES.filter((n) => n !== name).map((n) => ({
+        name: n,
+        challengedByMe: myChallenge === n,
+        challengedMe: mgChallenges.get(n) === name,
+      }));
+      return send(res, 200, { state: 'lobby', people, myChallenge });
+    }
+
+    if (url === '/api/minigame/challenge') {
+      if (mgPlayerGame.has(name)) {
+        const gameId = mgPlayerGame.get(name);
+        return send(res, 200, { state: 'in_game', ...mgGameView(mgGames.get(gameId), gameId, name) });
+      }
+      const opponent = canon(body.opponent);
+      if (!opponent || opponent === name) return send(res, 400, { error: 'Pick a different family member.' });
+
+      mgChallenges.set(name, opponent);
+
+      if (mgChallenges.get(opponent) === name) {
+        const gameId = mgMakeGame(name, opponent);
+        return send(res, 200, { state: 'in_game', ...mgGameView(mgGames.get(gameId), gameId, name) });
+      }
+      return send(res, 200, { state: 'waiting', opponent });
+    }
+
+    if (url === '/api/minigame/game') {
+      const game = mgGames.get(body.gameId);
+      if (!game || (game.white !== name && game.black !== name)) {
+        return send(res, 404, { error: 'That game is gone.' });
+      }
+      return send(res, 200, mgGameView(game, body.gameId, name));
+    }
+
+    if (url === '/api/minigame/move') {
+      const game = mgGames.get(body.gameId);
+      if (!game || (game.white !== name && game.black !== name)) {
+        return send(res, 404, { error: 'That game is gone.' });
+      }
+      if (game.status !== 'ongoing') return send(res, 409, { error: 'That game has already ended.' });
+
+      const myColor = game.white === name ? 'w' : 'b';
+      if (game.chess.turn() !== myColor) return send(res, 409, { error: "It's not your turn." });
+
+      try {
+        const move = game.chess.move({
+          from: String(body.from || ''),
+          to: String(body.to || ''),
+          promotion: body.promotion || 'q',
+        });
+        game.lastMove = { from: move.from, to: move.to };
+      } catch (e) {
+        return send(res, 400, { error: 'Illegal move.' });
+      }
+
+      game.lastMoveAt = Date.now();
+      if (game.chess.isCheckmate()) {
+        game.status = 'checkmate';
+        game.winner = name; // the mover just delivered checkmate
+      } else if (game.chess.isStalemate()) {
+        game.status = 'stalemate';
+      } else if (game.chess.isDraw()) {
+        game.status = 'draw';
+      }
+
+      return send(res, 200, mgGameView(game, body.gameId, name));
+    }
+
+    if (url === '/api/minigame/resign') {
+      const game = mgGames.get(body.gameId);
+      if (!game || (game.white !== name && game.black !== name)) {
+        return send(res, 404, { error: 'That game is gone.' });
+      }
+      if (game.status === 'ongoing') {
+        game.status = 'resigned';
+        game.winner = game.white === name ? game.black : game.white;
+        game.lastMoveAt = Date.now();
+      }
+      return send(res, 200, mgGameView(game, body.gameId, name));
+    }
+
+    // Leave a FINISHED game and return to the lobby. (Can't dodge a loss by
+    // "leaving" an ongoing game — that has to go through /resign instead.)
+    if (url === '/api/minigame/leave') {
+      const gameId = mgPlayerGame.get(name);
+      const game = gameId && mgGames.get(gameId);
+      if (game && game.status === 'ongoing') {
+        return send(res, 409, { error: 'Resign first if you want to leave an ongoing game.' });
+      }
+      if (gameId) {
+        mgPlayerGame.delete(name);
+        if (game && !mgPlayerGame.has(game.white) && !mgPlayerGame.has(game.black)) {
+          mgGames.delete(gameId);
+        }
+      }
+      return send(res, 200, { state: 'lobby' });
+    }
   }
 
   send(res, 404, 'Not found', 'text/plain');

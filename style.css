@@ -260,3 +260,115 @@ select.field {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
   overflow: hidden; clip: rect(0 0 0 0); border: 0;
 }
+/* ======================= Chess minigame widget ======================= */
+.chess-widget { position: fixed; right: 16px; bottom: 16px; z-index: 50; }
+
+.chess-toggle {
+  font: inherit; font-weight: 800; font-size: 1rem;
+  padding: 12px 18px;
+  border: 2px solid var(--gold);
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--green) 0%, var(--green-dark) 100%);
+  color: var(--cream);
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0,0,0,.4);
+  transition: transform .12s, filter .12s;
+}
+.chess-toggle:hover { transform: translateY(-2px); filter: brightness(1.1); }
+
+.chess-panel {
+  position: absolute;
+  right: 0;
+  bottom: 62px;
+  width: min(340px, calc(100vw - 32px));
+  max-height: min(560px, calc(100vh - 110px));
+  overflow-y: auto;
+  background: linear-gradient(180deg, #0e4a36 0%, #072a20 100%);
+  border: 2px solid var(--gold);
+  border-radius: 18px;
+  padding: 16px;
+  box-shadow: 0 14px 40px rgba(0,0,0,.5);
+}
+.chess-panel h3 {
+  font-family: 'Mountains of Christmas', cursive;
+  color: var(--gold);
+  margin: 0 0 6px;
+  font-size: 1.4rem;
+  text-align: center;
+}
+.chess-close {
+  position: absolute; top: 8px; right: 10px;
+  background: none; border: 0; color: var(--cream);
+  font-size: 1.4rem; line-height: 1; cursor: pointer;
+}
+.chess-step .hint.small { text-align: center; margin: 0 0 12px; font-size: .88rem; }
+.small-field { font-size: 1rem; padding: 10px 12px; margin-bottom: 8px; width: 100%; }
+.small-btn { font-size: .95rem; padding: 9px 16px; width: 100%; margin-top: 4px; }
+.error.small { font-size: .85rem; text-align: center; }
+
+.chess-people { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+.chess-person-btn {
+  font: inherit; font-weight: 800; font-size: 1rem;
+  padding: 12px; border: 0; border-radius: 12px; cursor: pointer;
+  color: var(--cream);
+  background: linear-gradient(180deg, var(--red) 0%, var(--red-dark) 100%);
+  display: flex; justify-content: space-between; align-items: center;
+  transition: transform .12s, filter .12s;
+}
+.chess-person-btn:hover { transform: translateY(-1px); filter: brightness(1.1); }
+.chess-person-btn.challenged-me { background: linear-gradient(180deg, var(--gold) 0%, #c99a1e 100%); color: #4a3500; }
+.chess-person-btn.my-challenge { outline: 3px solid var(--gold); outline-offset: -3px; }
+.chess-person-btn .badge { font-size: .78rem; font-weight: 700; opacity: .85; }
+
+#chess-waiting { text-align: center; margin: 4px 0 10px; }
+
+.chess-status { text-align: center; font-weight: 800; margin: 0 0 8px; }
+.chess-game-actions { display: flex; gap: 8px; margin-top: 10px; }
+.chess-game-actions .btn { flex: 1; }
+
+.chess-board {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  grid-template-rows: repeat(8, 1fr);
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border: 3px solid var(--gold);
+  border-radius: 10px;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.chess-sq {
+  position: relative;
+  display: flex; align-items: center; justify-content: center;
+  font-size: clamp(1.4rem, 7.5vw, 2rem);
+}
+.chess-sq.light { background: #e9f3ea; }
+.chess-sq.dark { background: #1f5c42; }
+.chess-sq.selected { outline: 3px solid var(--gold); outline-offset: -3px; z-index: 1; }
+.chess-sq.legal::after {
+  content: '';
+  position: absolute;
+  width: 28%; height: 28%;
+  border-radius: 50%;
+  background: rgba(244,197,66,.65);
+}
+.chess-sq.last-move { background-color: rgba(244,197,66,.35); }
+.chess-piece {
+  cursor: grab;
+  filter: drop-shadow(0 2px 1px rgba(0,0,0,.4));
+  touch-action: none;
+}
+.chess-piece.white { color: #fff8ec; -webkit-text-stroke: 1px #8e1b1b; }
+.chess-piece.black { color: #146c43; -webkit-text-stroke: 1px #072a20; }
+.chess-piece.dragging { opacity: .35; }
+.chess-drag-ghost {
+  position: fixed; pointer-events: none; z-index: 200;
+  font-size: clamp(1.4rem, 7.5vw, 2rem);
+  transform: translate(-50%, -50%);
+}
+
+@media (max-width: 420px) {
+  .chess-panel { right: -8px; }
+}

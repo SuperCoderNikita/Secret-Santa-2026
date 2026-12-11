@@ -18,7 +18,6 @@
       <h1>Family Secret Santa</h1>
     </header>
 
-    <!-- Step 1: sign in -->
     <section id="step-name" class="card">
       <h2>Who are you?</h2>
       <p class="hint">Choose your name and enter your password.</p>
@@ -34,7 +33,6 @@
       <p id="name-error" class="error" role="alert"></p>
     </section>
 
-    <!-- Step 2: result -->
     <section id="step-result" class="card hidden">
       <h2>Your Secret Santa pick</h2>
       <div class="gift-box" id="gift-box">
@@ -59,6 +57,47 @@
     </footer>
   </main>
 
+  <!-- ===== Chess minigame widget (bottom-right corner) ===== -->
+  <div id="chess-widget" class="chess-widget">
+    <button id="chess-toggle" class="chess-toggle" type="button" aria-expanded="false">♞ Play chess</button>
+
+    <div id="chess-panel" class="chess-panel hidden">
+      <button id="chess-close" class="chess-close" type="button" aria-label="Close">×</button>
+
+      <!-- mini-login -->
+      <div id="chess-login" class="chess-step">
+        <h3>Sign in to play</h3>
+        <p class="hint small">Same name and password as above.</p>
+        <select id="chess-name-select" class="field small-field">
+          <option value="">Select your name…</option>
+        </select>
+        <input id="chess-password" class="field small-field" type="password" placeholder="Your password" autocomplete="off" />
+        <button id="chess-login-btn" class="btn btn-gold small-btn" type="button">Sign in</button>
+        <p id="chess-login-error" class="error small"></p>
+      </div>
+
+      <!-- lobby: pick an opponent -->
+      <div id="chess-lobby" class="chess-step hidden">
+        <h3>Hi, <span id="chess-who"></span>!</h3>
+        <p class="hint small">Pick who to challenge. They need to pick you back to start.</p>
+        <div id="chess-people" class="chess-people"></div>
+        <p id="chess-waiting" class="small muted hidden">Waiting for <span id="chess-waiting-for"></span> to accept…</p>
+        <button id="chess-logout-btn" class="btn btn-ghost small-btn">Sign out</button>
+      </div>
+
+      <!-- the board -->
+      <div id="chess-game" class="chess-step hidden">
+        <p class="small chess-status" id="chess-status-line">Loading…</p>
+        <div id="chess-board" class="chess-board"></div>
+        <div class="chess-game-actions">
+          <button id="chess-resign-btn" class="btn btn-ghost small-btn">Resign</button>
+          <button id="chess-leave-btn" class="btn btn-ghost small-btn hidden">Back to lobby</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script src="app.js"></script>
+  <script src="minigame.js"></script>
 </body>
 </html>
